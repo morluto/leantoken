@@ -2147,6 +2147,11 @@ fn search_schema_matches_exhaustive_occurrence_runtime_requirements() {
     // Every mode accepts the same options, so the schema declares them once.
     // A per-mode copy pushed the schema past host compaction limits, and Codex
     // then replaced `operation` with an empty schema (`unknown`).
+    let schema_bytes = serde_json::to_vec(&schema).expect("search schema").len();
+    assert!(
+        schema_bytes <= 5_000,
+        "search input schema is {schema_bytes} bytes; Codex compacts schemas over 5,000 bytes"
+    );
     let operation = &schema["$defs"]["SearchMcpOperation"];
     assert_eq!(operation["type"], "object");
     assert_eq!(operation["additionalProperties"], false);
