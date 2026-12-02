@@ -2071,890 +2071,150 @@ expression: mcp_contract()
             ]
           },
           "SearchMcpOperation": {
-            "oneOf": [
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "auto",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "query"
-                ],
-                "type": "object"
+            "additionalProperties": false,
+            "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
+            "properties": {
+              "all_occurrences": {
+                "default": false,
+                "type": "boolean"
               },
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "text",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "query"
-                ],
-                "type": "object"
+              "case_sensitive": {
+                "default": false,
+                "type": "boolean"
               },
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "regex",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "query"
+              "consistency": {
+                "default": "indexed_generation",
+                "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
+                "enum": [
+                  "indexed_generation",
+                  "reconcile_working_tree"
                 ],
-                "type": "object"
+                "type": "string"
               },
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "identifier",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "query"
-                ],
-                "type": "object"
+              "context_lines": {
+                "default": null,
+                "description": "The server's configured context_lines value applies when this field is omitted.",
+                "format": "uint",
+                "maximum": 20,
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "symbol",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
-                },
-                "required": [
-                  "kind",
-                  "query"
-                ],
-                "type": "object"
+              "coordinates_only": {
+                "default": false,
+                "type": "boolean"
               },
-              {
-                "additionalProperties": false,
-                "description": "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor.",
-                "properties": {
-                  "all_occurrences": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "case_sensitive": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "consistency": {
-                    "default": "indexed_generation",
-                    "description": "Use `reconcile_working_tree` after edits; otherwise use the indexed generation.",
-                    "enum": [
-                      "indexed_generation",
-                      "reconcile_working_tree"
-                    ],
-                    "type": "string"
-                  },
-                  "context_lines": {
-                    "default": null,
-                    "description": "The server's configured context_lines value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 20,
-                    "minimum": 0,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "coordinates_only": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "cursor": {
-                    "default": null,
-                    "maxLength": 4096,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
-                  "exclude_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "focus_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "include_paths": {
-                    "default": [],
-                    "items": {
-                      "maxLength": 4096,
-                      "type": "string"
-                    },
-                    "maxItems": 256,
-                    "type": "array"
-                  },
-                  "kind": {
-                    "const": "reference",
-                    "type": "string"
-                  },
-                  "max_response_tokens": {
-                    "default": null,
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_results": {
-                    "default": null,
-                    "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
-                    "format": "uint",
-                    "maximum": 100,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "max_tokens": {
-                    "default": null,
-                    "description": "The server's configured default_read_tokens value applies when this field is omitted.",
-                    "format": "uint",
-                    "maximum": 32000,
-                    "minimum": 1,
-                    "type": [
-                      "integer",
-                      "null"
-                    ]
-                  },
-                  "prefer_structural": {
-                    "default": false,
-                    "type": "boolean"
-                  },
-                  "projection": {
-                    "$ref": "#/$defs/SearchMcpProjection",
-                    "default": "auto"
-                  },
-                  "query": {
-                    "description": "Non-empty search query; leading and trailing whitespace is significant.",
-                    "maxLength": 65536,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "query_receipt": {
-                    "anyOf": [
-                      {
-                        "$ref": "#/$defs/QueryReceiptAction"
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ],
-                    "default": null
-                  },
-                  "receipt_id": {
-                    "default": null,
-                    "maxLength": 128,
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  }
+              "cursor": {
+                "default": null,
+                "maxLength": 4096,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "exclude_paths": {
+                "default": [],
+                "items": {
+                  "maxLength": 4096,
+                  "type": "string"
                 },
-                "required": [
-                  "kind",
-                  "query"
+                "maxItems": 256,
+                "type": "array"
+              },
+              "focus_paths": {
+                "default": [],
+                "items": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "include_paths": {
+                "default": [],
+                "items": {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "type": "array"
+              },
+              "kind": {
+                "$ref": "#/$defs/SearchMode"
+              },
+              "max_response_tokens": {
+                "default": null,
+                "format": "uint",
+                "maximum": 32000,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_results": {
+                "default": null,
+                "description": "The server's configured max_results cap may be lower than the protocol ceiling; omitted values use config.default_results.",
+                "format": "uint",
+                "maximum": 100,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "max_tokens": {
+                "default": null,
+                "description": "The server's configured default_read_tokens value applies when this field is omitted.",
+                "format": "uint",
+                "maximum": 32000,
+                "minimum": 1,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "prefer_structural": {
+                "default": false,
+                "type": "boolean"
+              },
+              "projection": {
+                "$ref": "#/$defs/SearchMcpProjection",
+                "default": "auto"
+              },
+              "query": {
+                "description": "Non-empty search query; leading and trailing whitespace is significant.",
+                "maxLength": 65536,
+                "minLength": 1,
+                "type": "string"
+              },
+              "query_receipt": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/QueryReceiptAction"
+                  },
+                  {
+                    "type": "null"
+                  }
                 ],
-                "type": "object"
+                "default": null
+              },
+              "receipt_id": {
+                "default": null,
+                "maxLength": 128,
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
-            ]
+            },
+            "required": [
+              "kind",
+              "query"
+            ],
+            "type": "object"
           },
           "SearchMcpProjection": {
             "enum": [
@@ -2965,6 +2225,41 @@ expression: mcp_contract()
               "occurrences"
             ],
             "type": "string"
+          },
+          "SearchMode": {
+            "description": "Search candidate source.",
+            "oneOf": [
+              {
+                "const": "auto",
+                "description": "Combine structural and lexical candidates.",
+                "type": "string"
+              },
+              {
+                "const": "text",
+                "description": "Match a literal substring.",
+                "type": "string"
+              },
+              {
+                "const": "regex",
+                "description": "Verify a Rust regular expression over indexed chunks.",
+                "type": "string"
+              },
+              {
+                "const": "identifier",
+                "description": "Search identifier tokens and structural names.",
+                "type": "string"
+              },
+              {
+                "const": "symbol",
+                "description": "Search definitions only.",
+                "type": "string"
+              },
+              {
+                "const": "reference",
+                "description": "Search syntactic references only.",
+                "type": "string"
+              }
+            ]
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",

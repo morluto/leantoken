@@ -81,32 +81,14 @@ pub(in crate::mcp) struct SearchMcpRequest {
 }
 
 #[derive(Debug, Clone, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(in crate::mcp) enum SearchMcpOperation {
-    Auto {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
-    Text {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
-    Regex {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
-    Identifier {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
-    Symbol {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
-    Reference {
-        #[serde(flatten)]
-        options: SearchMcpOptions,
-    },
+#[serde(deny_unknown_fields)]
+#[schemars(
+    description = "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor."
+)]
+pub(in crate::mcp) struct SearchMcpOperation {
+    pub(in crate::mcp) kind: SearchMode,
+    #[serde(flatten)]
+    pub(in crate::mcp) options: SearchMcpOptions,
 }
 
 impl<'de> Deserialize<'de> for SearchMcpOperation {
@@ -119,35 +101,19 @@ impl<'de> Deserialize<'de> for SearchMcpOperation {
             .as_object_mut()
             .ok_or_else(|| serde::de::Error::custom("search operation must be an object"))?;
         let kind = object
-            .get("kind")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned)
+            .remove("kind")
             .ok_or_else(|| serde::de::Error::missing_field("kind"))?;
-        object.remove("kind");
+        let kind = SearchMode::deserialize(kind).map_err(serde::de::Error::custom)?;
         let options = serde_json::from_value::<SearchMcpOptions>(serde_json::Value::Object(
             std::mem::take(object),
         ))
-        .map_err(|error| serde::de::Error::custom(error.to_string()))?;
-        match kind.as_str() {
-            "auto" => Ok(Self::Auto { options }),
-            "text" => Ok(Self::Text { options }),
-            "regex" => Ok(Self::Regex { options }),
-            "identifier" => Ok(Self::Identifier { options }),
-            "symbol" => Ok(Self::Symbol { options }),
-            "reference" => Ok(Self::Reference { options }),
-            _ => Err(serde::de::Error::unknown_variant(
-                &kind,
-                &["auto", "text", "regex", "identifier", "symbol", "reference"],
-            )),
-        }
+        .map_err(serde::de::Error::custom)?;
+        Ok(Self { kind, options })
     }
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(
-    description = "Search options are structurally generated here; runtime validation additionally enforces cross-field rules: all_occurrences requires text or regex mode; occurrences projection requires all_occurrences=true; coordinates_only requires all_occurrences=true with auto or occurrences projection; prefer_structural requires auto or identifier mode; query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection, and cannot be combined with focus_paths, receipt_id, or cursor."
-)]
 pub(in crate::mcp) struct SearchMcpOptions {
     pub(in crate::mcp) query: SearchMcpQuery,
     #[serde(default)]
@@ -194,44 +160,9 @@ pub(in crate::mcp) struct SearchMcpOptions {
     pub(in crate::mcp) projection: SearchMcpProjection,
 }
 
-impl SearchMcpOperation {
-    fn mode(&self) -> SearchMode {
-        match self {
-            Self::Auto { .. } => SearchMode::Auto,
-            Self::Text { .. } => SearchMode::Text,
-            Self::Regex { .. } => SearchMode::Regex,
-            Self::Identifier { .. } => SearchMode::Identifier,
-            Self::Symbol { .. } => SearchMode::Symbol,
-            Self::Reference { .. } => SearchMode::Reference,
-        }
-    }
-
-    fn options(&self) -> &SearchMcpOptions {
-        match self {
-            Self::Auto { options }
-            | Self::Text { options }
-            | Self::Regex { options }
-            | Self::Identifier { options }
-            | Self::Symbol { options }
-            | Self::Reference { options } => options,
-        }
-    }
-
-    fn into_parts(self) -> (SearchMode, SearchMcpOptions) {
-        match self {
-            Self::Auto { options } => (SearchMode::Auto, options),
-            Self::Text { options } => (SearchMode::Text, options),
-            Self::Regex { options } => (SearchMode::Regex, options),
-            Self::Identifier { options } => (SearchMode::Identifier, options),
-            Self::Symbol { options } => (SearchMode::Symbol, options),
-            Self::Reference { options } => (SearchMode::Reference, options),
-        }
-    }
-}
-
 impl SearchMcpRequest {
     pub(in crate::mcp) fn validate_limits(&self, limits: McpLimitPolicy) -> crate::Result<()> {
-        let options = self.operation.options();
+        let options = &self.operation.options;
         validate_optional_positive_limit("max_results", options.max_results, limits.max_results)?;
         validate_optional_positive_limit(
             "max_tokens",
@@ -248,7 +179,7 @@ impl SearchMcpRequest {
             options.context_lines,
             limits.max_context_lines,
         )?;
-        if options.all_occurrences && !self.operation.mode().supports_all_occurrences() {
+        if options.all_occurrences && !self.operation.kind.supports_all_occurrences() {
             let mut conflicts = vec!["all_occurrences=true".into()];
             if options.projection == SearchMcpProjection::Occurrences {
                 conflicts.push("projection=occurrences".into());
@@ -257,7 +188,7 @@ impl SearchMcpRequest {
                 conflicts.push("coordinates_only=true".into());
             }
             return Err(crate::incompatible_occurrence_options(
-                self.operation.mode(),
+                self.operation.kind,
                 conflicts,
             ));
         }
@@ -286,7 +217,7 @@ impl SearchMcpRequest {
         }
         if options.query_receipt.is_some()
             && (!options.all_occurrences
-                || !matches!(self.operation.mode(), SearchMode::Text | SearchMode::Regex))
+                || !matches!(self.operation.kind, SearchMode::Text | SearchMode::Regex))
         {
             return Err(crate::Error::InvalidInput {
                 field: "query_receipt",
@@ -308,7 +239,7 @@ impl SearchMcpRequest {
     }
 
     pub(in crate::mcp) fn max_response_tokens(&self) -> Option<usize> {
-        self.operation.options().max_response_tokens
+        self.operation.options.max_response_tokens
     }
 
     pub(in crate::mcp) fn into_parts(
@@ -320,7 +251,10 @@ impl SearchMcpRequest {
         ServiceCallOptions,
         Option<String>,
     ) {
-        let (mode, options) = self.operation.into_parts();
+        let SearchMcpOperation {
+            kind: mode,
+            options,
+        } = self.operation;
         let occurrence_output = if options.coordinates_only {
             SearchOccurrenceOutput::Coordinates
         } else {

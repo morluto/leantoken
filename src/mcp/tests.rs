@@ -1835,10 +1835,8 @@ fn explicit_null_limits_are_equivalent_to_omission() {
         }
     }))
     .expect("null search limits");
-    let options = match search.operation {
-        SearchMcpOperation::Text { options } => options,
-        _ => panic!("expected text operation"),
-    };
+    assert_eq!(search.operation.kind, SearchMode::Text);
+    let options = search.operation.options;
     assert_eq!(options.max_results, None);
     assert_eq!(options.max_tokens, None);
     assert_eq!(options.context_lines, None);
@@ -1881,6 +1879,17 @@ fn search_operation_rejects_unknown_fields() {
     }))
     .expect_err("misspelled search limit");
     assert!(error.to_string().contains("unknown field"));
+
+    let error = serde_json::from_value::<SearchMcpRequest>(serde_json::json!({
+        "operation": {"kind": "fuzzy", "query": "answer"}
+    }))
+    .expect_err("unsupported search mode");
+    assert!(error.to_string().contains("unknown variant `fuzzy`"));
+    let error = serde_json::from_value::<SearchMcpRequest>(serde_json::json!({
+        "operation": {"query": "answer"}
+    }))
+    .expect_err("missing search mode");
+    assert!(error.to_string().contains("missing field `kind`"));
 }
 
 #[test]
@@ -2135,34 +2144,41 @@ fn search_schema_matches_exhaustive_occurrence_runtime_requirements() {
         .expect("search tool");
     let schema = serde_json::Value::Object((*tool.input_schema).clone());
     let exhaustive_modes = SearchMode::EXHAUSTIVE_MODES.map(SearchMode::wire_name);
-    let variants = schema["$defs"]["SearchMcpOperation"]["oneOf"]
+    // Every mode accepts the same options, so the schema declares them once.
+    // A per-mode copy pushed the schema past host compaction limits, and Codex
+    // then replaced `operation` with an empty schema (`unknown`).
+    let operation = &schema["$defs"]["SearchMcpOperation"];
+    assert_eq!(operation["type"], "object");
+    assert_eq!(operation["additionalProperties"], false);
+    assert_eq!(operation["required"], serde_json::json!(["kind", "query"]));
+    assert_eq!(
+        operation["properties"]["kind"]["$ref"],
+        "#/$defs/SearchMode"
+    );
+    let kinds = schema["$defs"]["SearchMode"]["oneOf"]
         .as_array()
-        .expect("search operation variants");
-    let kinds = variants
+        .expect("search modes")
         .iter()
-        .filter_map(|variant| variant["properties"]["kind"]["const"].as_str())
+        .filter_map(|mode| mode["const"].as_str())
         .collect::<Vec<_>>();
     assert_eq!(
         kinds,
         ["auto", "text", "regex", "identifier", "symbol", "reference"]
     );
     assert_eq!(exhaustive_modes, ["text", "regex"]);
-    for variant in variants {
-        assert!(!variant["properties"]["query"].is_null());
-        assert!(!variant["properties"]["all_occurrences"].is_null());
-        let description = variant["description"]
-            .as_str()
-            .expect("search operation description");
-        for rule in [
-            "prefer_structural requires auto or identifier mode",
-            "query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection",
-            "cannot be combined with focus_paths, receipt_id, or cursor",
-        ] {
-            assert!(
-                description.contains(rule),
-                "search operation description is missing `{rule}`"
-            );
-        }
+    assert!(!operation["properties"]["all_occurrences"].is_null());
+    let description = operation["description"]
+        .as_str()
+        .expect("search operation description");
+    for rule in [
+        "prefer_structural requires auto or identifier mode",
+        "query_receipt requires all_occurrences=true with text or regex mode and auto or occurrences projection",
+        "cannot be combined with focus_paths, receipt_id, or cursor",
+    ] {
+        assert!(
+            description.contains(rule),
+            "search operation description is missing `{rule}`"
+        );
     }
 }
 
@@ -2177,7 +2193,7 @@ fn retrieval_tools_expose_consistency_boundary() {
         let consistency = schema
             .pointer("/properties/consistency")
             .or_else(|| schema.pointer("/$defs/FilesMcpOperation/oneOf/0/properties/consistency"))
-            .or_else(|| schema.pointer("/$defs/SearchMcpOperation/oneOf/0/properties/consistency"))
+            .or_else(|| schema.pointer("/$defs/SearchMcpOperation/properties/consistency"))
             .unwrap_or_else(|| panic!("{} consistency schema missing", tool.name));
         assert_eq!(
             consistency.get("default"),
