@@ -156,6 +156,12 @@ fn mcp_repeatedly_exits_cleanly_on_stdio_eof() {
 fn mcp_approved_repository_contexts_are_isolated() {
     let primary_root = tempfile::tempdir().expect("primary repository");
     let docs_root = tempfile::tempdir().expect("approved repository");
+    let notes_root = tempfile::tempdir().expect("notes repository");
+    std::fs::write(
+        notes_root.path().join("notes.rs"),
+        "pub fn notes_marker() {}\n",
+    )
+    .expect("notes source");
     std::fs::write(
         primary_root.path().join("primary.rs"),
         "pub fn primary_marker() -> u8 { 1 }\n",
@@ -169,8 +175,10 @@ fn mcp_approved_repository_contexts_are_isolated() {
     std::fs::write(
         primary_root.path().join(".leantoken.toml"),
         format!(
-            "[repository_contexts.docs]\nroot = {:?}\nallow_external = true\n",
-            docs_root.path().to_string_lossy()
+            "[repository_contexts.docs]\nroot = {:?}\nallow_external = true\n\
+             [repository_contexts.notes]\nroot = {:?}\nallow_external = true\n",
+            docs_root.path(),
+            notes_root.path()
         ),
     )
     .expect("approved context config");
@@ -181,43 +189,86 @@ fn mcp_approved_repository_contexts_are_isolated() {
     process.wait_until_ready(Duration::from_secs(30));
 
     process.send(serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1201,
-        "method": "tools/call",
-        "params": {
-            "name": "files",
-            "arguments": {
-                "repository_context": "docs",
-                "operation": {"kind": "tree", "path": ".", "max_results": 10}
-            }
-        }
+        "jsonrpc": "2.0", "id": 1199, "method": "resources/list"
     }));
-    let docs_response = process.response(Duration::from_secs(30));
-    assert_eq!(docs_response["id"], 1201);
-    assert!(
-        docs_response.to_string().contains("docs.rs"),
-        "{docs_response}"
+    let listed = process.response(Duration::from_secs(10));
+    let descriptor = listed["result"]["resources"]
+        .as_array()
+        .expect("resources")
+        .iter()
+        .find(|item| item["name"] == "repository_contexts")
+        .expect("contexts resource");
+    assert_eq!(descriptor["uri"], "leantoken://contexts/v1");
+
+    let discover = |process: &mut McpProcess, id: u64| {
+        process.send(serde_json::json!({
+            "jsonrpc": "2.0", "id": id, "method": "resources/read",
+            "params": {"uri": descriptor["uri"]}
+        }));
+        let response = process.response(Duration::from_secs(10));
+        assert_eq!(response["id"], id);
+        let content = &response["result"]["contents"][0];
+        assert_eq!(content["mimeType"], descriptor["mimeType"]);
+        let text = content["text"].as_str().expect("contexts JSON");
+        for root in [&primary_root, &docs_root, &notes_root] {
+            assert!(!text.contains(root.path().to_str().unwrap()));
+        }
+        let document: serde_json::Value = serde_json::from_str(text).expect("contexts document");
+        assert_eq!(document["schema_version"], 1);
+        assert_eq!(document["kind"], "repository_contexts");
+        assert_eq!(document["uri"], descriptor["uri"]);
+        assert_eq!(document["source_free"], true);
+        let contexts = document["contexts"].as_array().expect("contexts");
+        assert_eq!(contexts.len(), 3);
+        contexts.clone()
+    };
+    let initial = discover(&mut process, 1200);
+    assert_eq!(initial[0]["name"], "default");
+    assert_eq!(initial[0]["readiness"], "ready");
+    assert_eq!(
+        initial[1],
+        serde_json::json!({"name":"docs","readiness":"starting"})
+    );
+    assert_eq!(
+        initial[2],
+        serde_json::json!({"name":"notes","readiness":"starting"})
     );
 
-    process.send(serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1202,
-        "method": "tools/call",
-        "params": {
-            "name": "files",
-            "arguments": {"operation": {"kind": "tree", "path": ".", "max_results": 10}}
+    let mut ids = std::collections::BTreeSet::new();
+    for (index, file) in ["primary.rs", "docs.rs", "notes.rs"].iter().enumerate() {
+        let mut arguments = serde_json::json!({
+            "operation": {"kind": "tree", "path": ".", "max_results": 10}
+        });
+        if index != 0 {
+            arguments["repository_context"] = initial[index]["name"].clone();
         }
-    }));
-    let primary_response = process.response(Duration::from_secs(30));
-    assert_eq!(primary_response["id"], 1202);
-    assert!(
-        primary_response.to_string().contains("primary.rs"),
-        "{primary_response}"
-    );
-    assert_ne!(
-        docs_response["result"]["structuredContent"]["meta"]["repository_id"],
-        primary_response["result"]["structuredContent"]["meta"]["repository_id"]
-    );
+        process.send(serde_json::json!({
+            "jsonrpc": "2.0", "id": 1210 + index, "method": "tools/call",
+            "params": {"name": "files", "arguments": arguments}
+        }));
+        let response = process.response(Duration::from_secs(30));
+        assert_eq!(response["id"], 1210 + index);
+        assert!(response.to_string().contains(*file), "{response}");
+        let ready = discover(&mut process, 1220 + index as u64);
+        let entry = &ready[index];
+        assert_eq!(entry["name"], initial[index]["name"]);
+        assert_eq!(entry["readiness"], "ready");
+        assert_eq!(entry["index_scope"], "full");
+        assert!(entry.get("index_scope_digest").is_none());
+        assert_eq!(
+            entry["repository_id"],
+            response["result"]["structuredContent"]["meta"]["repository_id"]
+        );
+        assert!(
+            ids.insert(
+                entry["repository_id"]
+                    .as_str()
+                    .expect("repository ID")
+                    .to_owned()
+            )
+        );
+        assert_eq!(ready[index + 1..], initial[index + 1..]);
+    }
 
     process.send(serde_json::json!({
         "jsonrpc": "2.0",

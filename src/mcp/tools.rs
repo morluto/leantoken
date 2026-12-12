@@ -504,7 +504,7 @@ impl ServerHandler for LeanTokenMcp {
         _request: Option<PaginatedRequestParams>,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ListResourcesResult, ErrorData>> + Send + '_ {
-        std::future::ready(Ok(self.list_receipt_resources(context.protocol_version())))
+        std::future::ready(Ok(self.list_static_resources(context.protocol_version())))
     }
 
     fn list_resource_templates(
@@ -522,7 +522,7 @@ impl ServerHandler for LeanTokenMcp {
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ReadResourceResponse, ErrorData>> + Send + '_ {
-        self.read_receipt_resource(request.uri, context.protocol_version())
+        self.read_mcp_resource(request.uri, context.protocol_version())
     }
 
     fn get_info(&self) -> rmcp::model::ServerInfo {
