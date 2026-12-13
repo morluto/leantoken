@@ -92,9 +92,7 @@ pub(crate) fn mcp_runtime_version() -> String {
 mod error;
 mod transport;
 
-#[cfg(test)]
-use error::into_mcp_error;
-use error::{into_tool_error, mcp_error_data, tool_unavailable, visible_mcp_error};
+use error::{into_mcp_error, into_tool_error, mcp_error_data, tool_unavailable, visible_mcp_error};
 use transport::BoundedStdioTransport;
 
 mod requests;
@@ -118,8 +116,8 @@ use runtime::retry_after_initial_index_with_policy;
 pub use server::LeanTokenMcp;
 #[cfg(test)]
 use state::StartupFailure;
+use state::{ContextCatalogSnapshot, McpLimitPolicy, McpServiceState};
 pub use state::{McpContextRegistry, McpServices};
-use state::{McpLimitPolicy, McpServiceState};
 
 mod tools;
 

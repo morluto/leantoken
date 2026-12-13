@@ -1489,15 +1489,18 @@ process runtime admission budgets; unknown names fail closed, and receipts
 remain bound to the selected repository identity and generation.
 
 To discover aliases, call `resources/read` with the `repository_contexts` URI
-`leantoken://contexts/v1` advertised by `resources/list`. The source-free JSON
-document has `schema_version` 1 and a `contexts` array. Each entry gives its
-`name` (`default` for the primary) and `readiness`. A `ready` entry includes an
-opaque `repository_id`, `index_scope` (`full` or `scoped`), and
-`index_scope_digest` for scoped indexes. Dormant contexts report `starting`
-until selected and initialized. A `failed` entry includes only an allowlisted
-`failure_reason` alongside its name and readiness. Discovery cannot register or
-activate a context and never returns roots, include or exclude patterns, or
-configuration text.
+`leantoken://contexts/v1` advertised by `resources/list`. While startup
+configuration is still loading on a fresh session, the resource returns a
+source-free `status: "retryable"` document (`reason: "configuration_pending"`,
+`retry_after_ms`) instead of a partial alias list. Once configuration has
+published, the source-free JSON document has `schema_version` 1 and a `contexts`
+array. Each entry gives its `name` (`default` for the primary) and `readiness`.
+A `ready` entry includes an opaque `repository_id`, `index_scope` (`full` or
+`scoped`), and `index_scope_digest` for scoped indexes. Dormant contexts report
+`starting` until selected and initialized. A `failed` entry includes only an
+allowlisted `failure_reason` alongside its name and readiness. Discovery cannot
+register or activate a context and never returns roots, include or exclude
+patterns, or configuration text.
 
 The `coverage` receipt distinguishes unmatched focus/include constraints,
 covered requirements, indexed requirements blocked by path or budget limits,

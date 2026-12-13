@@ -293,6 +293,193 @@ fn mcp_approved_repository_contexts_are_isolated() {
 }
 
 #[test]
+fn mcp_repository_contexts_fresh_session_reads_before_ready() {
+    let primary_root = tempfile::tempdir().expect("primary repository");
+    let docs_root = tempfile::tempdir().expect("docs repository");
+    let notes_root = tempfile::tempdir().expect("notes repository");
+    std::fs::write(
+        primary_root.path().join("primary.rs"),
+        "pub fn primary_marker() -> u8 { 1 }\n",
+    )
+    .expect("primary source");
+    std::fs::write(
+        docs_root.path().join("docs.rs"),
+        "pub fn docs_marker() -> u8 { 2 }\n",
+    )
+    .expect("docs source");
+    std::fs::write(
+        notes_root.path().join("notes.rs"),
+        "pub fn notes_marker() -> u8 { 3 }\n",
+    )
+    .expect("notes source");
+    std::fs::write(
+        primary_root.path().join(".leantoken.toml"),
+        format!(
+            "[repository_contexts.docs]\nroot = {:?}\nallow_external = true\n\
+             [repository_contexts.notes]\nroot = {:?}\nallow_external = true\n",
+            docs_root.path(),
+            notes_root.path()
+        ),
+    )
+    .expect("approved context config");
+
+    let read_contexts_until_configured = |process: &mut McpProcess,
+                                          starting_id: u64,
+                                          forbidden_paths: &[&std::path::Path]|
+     -> Vec<serde_json::Value> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let mut id = starting_id;
+        loop {
+            process.send(serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "resources/read",
+                "params": {"uri": "leantoken://contexts/v1"}
+            }));
+            let response = process.response(Duration::from_secs(10));
+            assert_eq!(response["id"], id, "{response}");
+            let text = response["result"]["contents"][0]["text"]
+                .as_str()
+                .expect("contexts JSON");
+            for path in forbidden_paths {
+                assert!(
+                    !text.contains(path.to_str().expect("UTF-8 path")),
+                    "response must not expose configured paths: {text}"
+                );
+            }
+            let document: serde_json::Value =
+                serde_json::from_str(text).expect("contexts document");
+            assert_eq!(document["schema_version"], 1);
+            assert_eq!(document["kind"], "repository_contexts");
+            assert_eq!(document["uri"], "leantoken://contexts/v1");
+            assert_eq!(document["source_free"], true);
+            if document.get("status").and_then(serde_json::Value::as_str) == Some("retryable") {
+                assert_eq!(document["reason"], "configuration_pending", "{document}");
+                assert!(
+                    document["retry_after_ms"]
+                        .as_u64()
+                        .is_some_and(|delay| delay > 0),
+                    "{document}"
+                );
+                assert!(
+                    document.get("contexts").is_none(),
+                    "pending response must not expose a partial alias list: {document}"
+                );
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "repository contexts stayed pending past deadline: {document}"
+                );
+                id += 1;
+                std::thread::sleep(Duration::from_millis(25));
+                continue;
+            }
+            assert!(document.get("status").is_none(), "{document}");
+            return document["contexts"]
+                .as_array()
+                .expect("contexts array")
+                .clone();
+        }
+    };
+
+    let forbidden = [primary_root.path(), docs_root.path(), notes_root.path()];
+
+    // Fresh session reading immediately after initialized, before wait_until_ready.
+    let natural_db = primary_root.path().join("natural.sqlite");
+    let mut natural = McpProcess::spawn(primary_root.path(), &natural_db);
+    natural.initialize();
+    natural.send_initialized();
+    let contexts = read_contexts_until_configured(&mut natural, 2000, &forbidden);
+    let names = contexts
+        .iter()
+        .map(|entry| entry["name"].as_str().expect("alias name"))
+        .collect::<Vec<_>>();
+    assert_eq!(names, vec!["default", "docs", "notes"]);
+    assert!(
+        matches!(
+            contexts[0]["readiness"].as_str(),
+            Some("starting" | "ready")
+        ),
+        "{contexts:?}"
+    );
+    assert_eq!(
+        contexts[1],
+        serde_json::json!({"name": "docs", "readiness": "starting"})
+    );
+    assert_eq!(
+        contexts[2],
+        serde_json::json!({"name": "notes", "readiness": "starting"})
+    );
+    natural.stop();
+
+    // Hold SQLite exclusively so primary storage remains starting while reading
+    // leantoken://contexts/v1 before wait_until_ready.
+    let blocked_db = primary_root.path().join("blocked.sqlite");
+    let blocker = rusqlite::Connection::open(&blocked_db).expect("blocking connection");
+    blocker
+        .execute_batch("CREATE TABLE startup_blocker(value INTEGER); BEGIN EXCLUSIVE;")
+        .expect("hold primary startup behind a write lock");
+    let mut blocked = McpProcess::spawn(primary_root.path(), &blocked_db);
+    blocked.initialize();
+    blocked.send_initialized();
+    let contexts = read_contexts_until_configured(&mut blocked, 2100, &forbidden);
+    assert_eq!(
+        contexts,
+        vec![
+            serde_json::json!({"name": "default", "readiness": "starting"}),
+            serde_json::json!({"name": "docs", "readiness": "starting"}),
+            serde_json::json!({"name": "notes", "readiness": "starting"}),
+        ]
+    );
+    blocker
+        .execute_batch("ROLLBACK")
+        .expect("release startup lock");
+    blocked.wait_until_ready(Duration::from_secs(30));
+    let ready_contexts = read_contexts_until_configured(&mut blocked, 2200, &forbidden);
+    assert_eq!(ready_contexts[0]["name"], "default");
+    assert_eq!(ready_contexts[0]["readiness"], "ready");
+    assert_eq!(
+        ready_contexts[1],
+        serde_json::json!({"name": "docs", "readiness": "starting"})
+    );
+    assert_eq!(
+        ready_contexts[2],
+        serde_json::json!({"name": "notes", "readiness": "starting"})
+    );
+    blocked.stop();
+
+    // An unapproved external context must not block protocol startup or leak
+    // its alias or path.
+    let bad_primary = tempfile::tempdir().expect("invalid config primary");
+    let outside_root = tempfile::tempdir().expect("unapproved outside root");
+    std::fs::write(
+        bad_primary.path().join(".leantoken.toml"),
+        format!(
+            "[repository_contexts.unapproved_alias]\nroot = {:?}\n",
+            outside_root.path()
+        ),
+    )
+    .expect("unapproved context config");
+    let bad_db = bad_primary.path().join("invalid.sqlite");
+    let mut rejected_process = McpProcess::spawn(bad_primary.path(), &bad_db);
+    rejected_process.initialize();
+    rejected_process.send_initialized();
+    let bad_contexts = read_contexts_until_configured(
+        &mut rejected_process,
+        2300,
+        &[bad_primary.path(), outside_root.path()],
+    );
+    assert_eq!(
+        bad_contexts,
+        vec![serde_json::json!({
+            "name": "default",
+            "readiness": "failed",
+            "failure_reason": "invalid_configuration"
+        })]
+    );
+    rejected_process.stop();
+}
+
+#[test]
 fn mcp_survives_malformed_and_invalid_messages() {
     let root = tempfile::tempdir().expect("temporary repository");
     std::fs::write(root.path().join("lib.rs"), "pub fn answer() -> u8 { 42 }\n")

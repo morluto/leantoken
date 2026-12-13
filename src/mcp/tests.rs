@@ -102,6 +102,135 @@ fn repository_context_registry_allows_the_configured_approved_context_limit() {
     ));
 }
 
+#[tokio::test(start_paused = true)]
+async fn repository_contexts_pending_configuration_returns_retry_guidance_until_published() {
+    let read_document = |response: ReadResourceResponse| -> serde_json::Value {
+        let ReadResourceResponse::Complete(result) = response else {
+            panic!("expected complete resource response");
+        };
+        let ResourceContents::TextResourceContents { text, .. } = &result.contents[0] else {
+            panic!("expected JSON resource text");
+        };
+        serde_json::from_str(text).expect("valid contexts JSON")
+    };
+
+    // Uninitialized pending server (e.g. stateless opener) returns retry
+    // guidance immediately without waiting.
+    let (server, state) = LeanTokenMcp::pending();
+    let started = tokio::time::Instant::now();
+    let document = read_document(
+        server
+            .read_mcp_resource(
+                "leantoken://contexts/v1".into(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .expect("pending contexts response"),
+    );
+    assert_eq!(started.elapsed(), Duration::ZERO);
+    assert_eq!(document["status"], "retryable");
+    assert_eq!(document["reason"], "configuration_pending");
+    assert_eq!(document["retry_after_ms"], 100);
+    assert!(document.get("contexts").is_none());
+
+    // After protocol initialization, a read waits up to the bounded
+    // configuration window before returning retry guidance.
+    state.mark_protocol_initialized();
+    let started = tokio::time::Instant::now();
+    let document = read_document(
+        server
+            .read_mcp_resource(
+                "leantoken://contexts/v1".into(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .expect("pending contexts response after timeout"),
+    );
+    assert_eq!(started.elapsed(), resources::CONTEXTS_CONFIGURATION_WAIT);
+    assert_eq!(document["status"], "retryable");
+    assert_eq!(document["reason"], "configuration_pending");
+    assert!(document.get("contexts").is_none());
+
+    // Invalid atomic publication leaves zero partial aliases and keeps pending.
+    let docs = McpServices::starting_default();
+    let notes = McpServices::starting_default();
+    assert!(
+        server
+            .contexts
+            .publish_approved(vec![
+                ("docs".into(), docs.clone()),
+                ("bad/name".into(), notes.clone()),
+            ])
+            .is_err()
+    );
+    assert!(server.contexts.resolve(Some("docs")).is_err());
+
+    // Publishing approved aliases wakes a waiting read immediately with all
+    // configured aliases while keeping them dormant.
+    let wait_server = server.clone();
+    let waiter = tokio::spawn(async move {
+        wait_server
+            .read_mcp_resource(
+                "leantoken://contexts/v1".into(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .expect("published contexts response")
+    });
+    tokio::task::yield_now().await;
+    server
+        .contexts
+        .publish_approved(vec![
+            ("docs".into(), docs.clone()),
+            ("notes".into(), notes.clone()),
+        ])
+        .expect("atomic publish");
+    let document = read_document(waiter.await.expect("join contexts reader"));
+    assert!(document.get("status").is_none());
+    assert_eq!(
+        document["contexts"],
+        serde_json::json!([
+            {"name": "default", "readiness": "starting"},
+            {"name": "docs", "readiness": "starting"},
+            {"name": "notes", "readiness": "starting"},
+        ])
+    );
+    assert!(!docs.activation_requested());
+    assert!(!notes.activation_requested());
+
+    // Primary startup failure before publication wakes a waiting reader and
+    // reports only the allowlisted failure reason.
+    let (failed_server, failed_state) = LeanTokenMcp::pending();
+    failed_state.mark_protocol_initialized();
+    let wait_failed = failed_server.clone();
+    let waiter = tokio::spawn(async move {
+        wait_failed
+            .read_mcp_resource(
+                "leantoken://contexts/v1".into(),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .expect("failed contexts response")
+    });
+    tokio::task::yield_now().await;
+    failed_state.set_failed(&crate::Error::InvalidConfiguration(
+        "/secret/unapproved/path".into(),
+    ));
+    let document = read_document(waiter.await.expect("join failed contexts reader"));
+    assert!(document.get("status").is_none());
+    assert!(!document.to_string().contains("/secret/unapproved/path"));
+    assert_eq!(
+        document["contexts"],
+        serde_json::json!([
+            {"name": "default", "readiness": "failed", "failure_reason": "invalid_configuration"}
+        ])
+    );
+}
+
 #[tokio::test]
 async fn rejected_requests_leave_approved_contexts_dormant() {
     let (server, _) = LeanTokenMcp::pending();

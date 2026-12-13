@@ -557,7 +557,7 @@ async fn customized_mcp_limits_apply_while_starting_and_after_failure() {
 }
 
 #[tokio::test]
-async fn repository_contexts_redact_scope_patterns_and_startup_errors() {
+async fn contexts_resource_redacts_scope_patterns_and_startup_errors() {
     let root = tempfile::tempdir().expect("temporary repository");
     let scope = leantoken::IndexScope::new(["src/**".into()], ["src/private/**".into()])
         .expect("index scope");

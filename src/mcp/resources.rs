@@ -6,6 +6,8 @@ use rmcp::model::Resource;
 
 const CONTEXTS_URI: &str = "leantoken://contexts/v1";
 const CONTEXTS_MEDIA_TYPE: &str = "application/vnd.leantoken.repository-contexts+json;version=1";
+pub(in crate::mcp) const CONTEXTS_CONFIGURATION_WAIT: Duration = Duration::from_millis(250);
+const CONTEXTS_RETRY_AFTER_MS: u64 = 100;
 
 pub(in crate::mcp) fn contexts_resource() -> Resource {
     Resource::new(CONTEXTS_URI, "repository_contexts")
@@ -178,23 +180,47 @@ impl LeanTokenMcp {
         &self,
         uri: String,
         protocol: Option<ProtocolVersion>,
+        cancellation: CancellationToken,
     ) -> Result<ReadResourceResponse, ErrorData> {
         if uri != CONTEXTS_URI {
             return self.read_receipt_resource(uri, protocol).await;
         }
-        let contexts = self
-            .contexts
-            .all()
-            .into_iter()
-            .map(|(name, handle)| context_entry(name, handle))
-            .collect::<Vec<_>>();
-        let document = serde_json::json!({
-            "schema_version": 1,
-            "kind": "repository_contexts",
-            "uri": CONTEXTS_URI,
-            "contexts": contexts,
-            "source_free": true,
-        });
+        let snapshot = match self.contexts.snapshot() {
+            ContextCatalogSnapshot::Ready(contexts) => ContextCatalogSnapshot::Ready(contexts),
+            ContextCatalogSnapshot::Pending if self.services.is_protocol_initialized() => {
+                let deadline = tokio::time::Instant::now() + CONTEXTS_CONFIGURATION_WAIT;
+                self.contexts
+                    .wait_for_configuration(cancellation, deadline)
+                    .await
+                    .map_err(into_mcp_error)?
+            }
+            ContextCatalogSnapshot::Pending => ContextCatalogSnapshot::Pending,
+        };
+        let document = match snapshot {
+            ContextCatalogSnapshot::Pending => serde_json::json!({
+                "schema_version": 1,
+                "kind": "repository_contexts",
+                "uri": CONTEXTS_URI,
+                "status": "retryable",
+                "reason": "configuration_pending",
+                "message": "approved repository contexts are still loading; retry reading leantoken://contexts/v1 shortly",
+                "retry_after_ms": CONTEXTS_RETRY_AFTER_MS,
+                "source_free": true,
+            }),
+            ContextCatalogSnapshot::Ready(contexts) => {
+                let contexts = contexts
+                    .into_iter()
+                    .map(|(name, handle)| context_entry(name, handle))
+                    .collect::<Vec<_>>();
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "repository_contexts",
+                    "uri": CONTEXTS_URI,
+                    "contexts": contexts,
+                    "source_free": true,
+                })
+            }
+        };
         let content =
             ResourceContents::text(document.to_string(), uri).with_mime_type(CONTEXTS_MEDIA_TYPE);
         Ok(resource_response(content, protocol))

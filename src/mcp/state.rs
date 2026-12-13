@@ -1,5 +1,5 @@
 use super::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy)]
 pub(in crate::mcp) struct McpLimitPolicy {
@@ -98,19 +98,50 @@ pub struct McpServices {
     activation: Arc<tokio::sync::Notify>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContextConfigurationState {
+    Pending,
+    Published,
+}
+
+#[derive(Debug)]
+struct ContextRegistryState {
+    contexts: BTreeMap<String, McpServices>,
+    configuration: ContextConfigurationState,
+}
+
+#[derive(Debug, Clone)]
+pub(in crate::mcp) enum ContextCatalogSnapshot {
+    Pending,
+    Ready(Vec<(String, McpServices)>),
+}
+
 /// Names the bounded set of repository runtimes approved for one MCP server.
 #[derive(Debug, Clone)]
 pub struct McpContextRegistry {
-    contexts: Arc<RwLock<BTreeMap<String, McpServices>>>,
+    state: Arc<RwLock<ContextRegistryState>>,
+    state_changed: Arc<tokio::sync::Notify>,
 }
 
 impl McpContextRegistry {
-    pub(in crate::mcp) fn primary(primary: McpServices) -> Self {
+    fn new(primary: McpServices, configuration: ContextConfigurationState) -> Self {
         let mut contexts = BTreeMap::new();
         contexts.insert("default".into(), primary);
         Self {
-            contexts: Arc::new(RwLock::new(contexts)),
+            state: Arc::new(RwLock::new(ContextRegistryState {
+                contexts,
+                configuration,
+            })),
+            state_changed: Arc::new(tokio::sync::Notify::new()),
         }
+    }
+
+    pub(in crate::mcp) fn primary(primary: McpServices) -> Self {
+        Self::new(primary, ContextConfigurationState::Published)
+    }
+
+    pub(in crate::mcp) fn pending(primary: McpServices) -> Self {
+        Self::new(primary, ContextConfigurationState::Pending)
     }
 
     /// Register an approved context without replacing an existing runtime.
@@ -121,12 +152,12 @@ impl McpContextRegistry {
                 reason: "must be a non-empty approved context name",
             });
         }
-        let mut contexts = self
-            .contexts
+        let mut inner = self
+            .state
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let approved_contexts = contexts.len().saturating_sub(1);
-        if contexts.contains_key(&name) {
+        let approved_contexts = inner.contexts.len().saturating_sub(1);
+        if inner.contexts.contains_key(&name) {
             return Err(crate::Error::InvalidInput {
                 field: "repository_context",
                 reason: "must not replace an already registered repository context",
@@ -139,7 +170,54 @@ impl McpContextRegistry {
                 limit: MAX_REPOSITORY_CONTEXTS,
             });
         }
-        contexts.insert(name, services);
+        inner.contexts.insert(name, services);
+        Ok(())
+    }
+
+    /// Atomically publish all approved repository contexts loaded from configuration.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error without mutating the registry if any alias is invalid,
+    /// duplicates an existing context, or exceeds `MAX_REPOSITORY_CONTEXTS`.
+    pub fn publish_approved(&self, approved: Vec<(String, McpServices)>) -> crate::Result<()> {
+        let mut inner = self
+            .state
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut seen = BTreeSet::new();
+        for (name, _) in &approved {
+            if name == "default" || !crate::config::valid_repository_context_name(name) {
+                return Err(crate::Error::InvalidInput {
+                    field: "repository_context",
+                    reason: "must be a non-empty approved context name",
+                });
+            }
+            if inner.contexts.contains_key(name) || !seen.insert(name.as_str()) {
+                return Err(crate::Error::InvalidInput {
+                    field: "repository_context",
+                    reason: "must not replace an already registered repository context",
+                });
+            }
+        }
+        let total_approved = inner
+            .contexts
+            .len()
+            .saturating_sub(1)
+            .saturating_add(approved.len());
+        if total_approved > MAX_REPOSITORY_CONTEXTS {
+            return Err(crate::Error::RequestLimitExceeded {
+                field: "repository_contexts",
+                requested: total_approved,
+                limit: MAX_REPOSITORY_CONTEXTS,
+            });
+        }
+        for (name, services) in approved {
+            inner.contexts.insert(name, services);
+        }
+        inner.configuration = ContextConfigurationState::Published;
+        drop(inner);
+        self.state_changed.notify_waiters();
         Ok(())
     }
 
@@ -160,9 +238,10 @@ impl McpContextRegistry {
                 reason: "must be a bounded approved context name",
             });
         }
-        self.contexts
+        self.state
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contexts
             .get(name)
             .cloned()
             .ok_or(crate::Error::InvalidInput {
@@ -172,12 +251,76 @@ impl McpContextRegistry {
     }
 
     pub(in crate::mcp) fn all(&self) -> Vec<(String, McpServices)> {
-        self.contexts
+        self.state
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contexts
             .iter()
             .map(|(name, services)| (name.clone(), services.clone()))
             .collect()
+    }
+
+    pub(in crate::mcp) fn snapshot(&self) -> ContextCatalogSnapshot {
+        let inner = self
+            .state
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let primary_starting = inner
+            .contexts
+            .get("default")
+            .is_some_and(|primary| matches!(primary.get(), McpServiceState::Starting(_)));
+        if inner.configuration == ContextConfigurationState::Pending && primary_starting {
+            return ContextCatalogSnapshot::Pending;
+        }
+        ContextCatalogSnapshot::Ready(
+            inner
+                .contexts
+                .iter()
+                .map(|(name, services)| (name.clone(), services.clone()))
+                .collect(),
+        )
+    }
+
+    pub(in crate::mcp) async fn wait_for_configuration(
+        &self,
+        cancellation: CancellationToken,
+        deadline: tokio::time::Instant,
+    ) -> crate::Result<ContextCatalogSnapshot> {
+        let primary = self.resolve(None).ok();
+        loop {
+            let state_changed = self.state_changed.notified();
+            tokio::pin!(state_changed);
+            state_changed.as_mut().enable();
+            let primary_changed = primary
+                .as_ref()
+                .map(|services| services.state_changed.notified());
+            tokio::pin!(primary_changed);
+            if let Some(notified) = primary_changed.as_mut().as_pin_mut() {
+                notified.enable();
+            }
+
+            let snapshot = self.snapshot();
+            if matches!(snapshot, ContextCatalogSnapshot::Ready(_)) {
+                return Ok(snapshot);
+            }
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if remaining.is_zero() {
+                return Ok(snapshot);
+            }
+            let primary_notify = async {
+                if let Some(notified) = primary_changed.as_pin_mut() {
+                    notified.await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::select! {
+                _ = cancellation.cancelled() => return Err(crate::Error::Cancelled),
+                _ = tokio::time::sleep(remaining) => {},
+                _ = &mut state_changed => {},
+                _ = primary_notify => {},
+            }
+        }
     }
 }
 
@@ -334,6 +477,10 @@ impl McpServices {
         };
         drop(state);
         self.state_changed.notify_waiters();
+    }
+
+    pub(in crate::mcp) fn is_protocol_initialized(&self) -> bool {
+        self.protocol_initialized.load(Ordering::Acquire)
     }
 
     pub(in crate::mcp) fn mark_protocol_initialized(&self) {

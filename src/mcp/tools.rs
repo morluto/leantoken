@@ -522,7 +522,7 @@ impl ServerHandler for LeanTokenMcp {
         request: ReadResourceRequestParams,
         context: RequestContext<RoleServer>,
     ) -> impl Future<Output = Result<ReadResourceResponse, ErrorData>> + Send + '_ {
-        self.read_mcp_resource(request.uri, context.protocol_version())
+        self.read_mcp_resource(request.uri, context.protocol_version(), context.ct)
     }
 
     fn get_info(&self) -> rmcp::model::ServerInfo {

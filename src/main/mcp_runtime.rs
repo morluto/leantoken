@@ -83,16 +83,22 @@ pub(super) async fn run_mcp_runtime(
     let startup_state = service_state.clone();
     let use_background_worker_default = cli.max_index_workers.is_none();
     let context_cli = cli.clone();
-    let mut config = tokio::task::spawn_blocking(move || cli.config()).await??;
-    let approved_contexts = config.approved_repository_contexts()?;
+    let (mut config, approved_contexts) = tokio::task::spawn_blocking(move || {
+        let config = cli.config()?;
+        let approved_contexts = config.approved_repository_contexts()?;
+        Ok::<_, leantoken::Error>((config, approved_contexts))
+    })
+    .await??;
     let mut approved_contexts = approved_contexts
         .into_iter()
-        .map(|approved| {
-            let context_state = mcp::McpServices::starting_default();
-            contexts.register(approved.name.clone(), context_state.clone())?;
-            Ok::<_, leantoken::Error>((approved, context_state))
-        })
-        .collect::<Result<Vec<_>>>()?;
+        .map(|approved| (approved, mcp::McpServices::starting_default()))
+        .collect::<Vec<_>>();
+    contexts.publish_approved(
+        approved_contexts
+            .iter()
+            .map(|(approved, context_state)| (approved.name.clone(), context_state.clone()))
+            .collect(),
+    )?;
 
     // MCP indexing is background work. Reserve host capacity for protocol
     // handling and sibling agents unless the user made concurrency explicit.
