@@ -2,6 +2,53 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use crate::receipt::StoredReceipt;
+use rmcp::model::Resource;
+
+const CONTEXTS_URI: &str = "leantoken://contexts/v1";
+const CONTEXTS_MEDIA_TYPE: &str = "application/vnd.leantoken.repository-contexts+json;version=1";
+pub(in crate::mcp) const CONTEXTS_CONFIGURATION_WAIT: Duration = Duration::from_millis(250);
+const CONTEXTS_RETRY_AFTER_MS: u64 = 100;
+
+pub(in crate::mcp) fn contexts_resource() -> Resource {
+    Resource::new(CONTEXTS_URI, "repository_contexts")
+        .with_title("LeanToken repository contexts")
+        .with_description("Approved repository aliases and their current readiness")
+        .with_mime_type(CONTEXTS_MEDIA_TYPE)
+}
+
+fn context_entry(name: String, handle: McpServices) -> serde_json::Value {
+    use serde_json::json;
+    match handle.get() {
+        McpServiceState::Starting(_) => json!({"name": name, "readiness": "starting"}),
+        McpServiceState::Failed { failure, .. } => json!({
+            "name": name, "readiness": "failed", "failure_reason": failure.reason,
+        }),
+        McpServiceState::Ready { services, .. } => {
+            let scope = services.config().index_scope();
+            let mut entry = json!({
+                "name": name,
+                "readiness": "ready",
+                "repository_id": services.repository_id(),
+                "index_scope": if scope.is_full() { "full" } else { "scoped" },
+            });
+            if let Some(digest) = scope.digest() {
+                entry["index_scope_digest"] = digest.into();
+            }
+            entry
+        }
+    }
+}
+
+fn resource_response(
+    content: ResourceContents,
+    protocol: Option<ProtocolVersion>,
+) -> ReadResourceResponse {
+    let mut result = ReadResourceResult::new(vec![content]);
+    if crate::tokens::supports_mcp_private_resource_metadata(protocol.as_ref()) {
+        result = result.with_ttl_ms(0).with_cache_scope(CacheScope::Private);
+    }
+    ReadResourceResponse::Complete(result)
+}
 
 pub(in crate::mcp) const RECEIPT_RESOURCE_MEDIA_TYPE: &str =
     "application/vnd.leantoken.retrieval-receipt+json;version=1";
@@ -100,11 +147,11 @@ fn resource_value<'a>(
 }
 
 impl LeanTokenMcp {
-    pub(in crate::mcp) fn list_receipt_resources(
+    pub(in crate::mcp) fn list_static_resources(
         &self,
         protocol: Option<ProtocolVersion>,
     ) -> ListResourcesResult {
-        let result = ListResourcesResult::default();
+        let result = ListResourcesResult::with_all_items(vec![contexts_resource()]);
         if crate::tokens::supports_mcp_private_resource_metadata(protocol.as_ref()) {
             result.with_ttl_ms(0).with_cache_scope(CacheScope::Private)
         } else {
@@ -126,6 +173,57 @@ impl LeanTokenMcp {
         } else {
             result
         }
+    }
+
+    /// Inspect registered contexts without activating them or opening receipt storage.
+    pub(in crate::mcp) async fn read_mcp_resource(
+        &self,
+        uri: String,
+        protocol: Option<ProtocolVersion>,
+        cancellation: CancellationToken,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if uri != CONTEXTS_URI {
+            return self.read_receipt_resource(uri, protocol).await;
+        }
+        let snapshot = match self.contexts.snapshot() {
+            ContextCatalogSnapshot::Ready(contexts) => ContextCatalogSnapshot::Ready(contexts),
+            ContextCatalogSnapshot::Pending if self.services.is_protocol_initialized() => {
+                let deadline = tokio::time::Instant::now() + CONTEXTS_CONFIGURATION_WAIT;
+                self.contexts
+                    .wait_for_configuration(cancellation, deadline)
+                    .await
+                    .map_err(into_mcp_error)?
+            }
+            ContextCatalogSnapshot::Pending => ContextCatalogSnapshot::Pending,
+        };
+        let document = match snapshot {
+            ContextCatalogSnapshot::Pending => serde_json::json!({
+                "schema_version": 1,
+                "kind": "repository_contexts",
+                "uri": CONTEXTS_URI,
+                "status": "retryable",
+                "reason": "configuration_pending",
+                "message": "approved repository contexts are still loading; retry reading leantoken://contexts/v1 shortly",
+                "retry_after_ms": CONTEXTS_RETRY_AFTER_MS,
+                "source_free": true,
+            }),
+            ContextCatalogSnapshot::Ready(contexts) => {
+                let contexts = contexts
+                    .into_iter()
+                    .map(|(name, handle)| context_entry(name, handle))
+                    .collect::<Vec<_>>();
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "repository_contexts",
+                    "uri": CONTEXTS_URI,
+                    "contexts": contexts,
+                    "source_free": true,
+                })
+            }
+        };
+        let content =
+            ResourceContents::text(document.to_string(), uri).with_mime_type(CONTEXTS_MEDIA_TYPE);
+        Ok(resource_response(content, protocol))
     }
 
     pub(in crate::mcp) async fn read_receipt_resource(
@@ -231,10 +329,6 @@ impl LeanTokenMcp {
             },
         )?;
         let content = ResourceContents::text(text, uri).with_mime_type(RECEIPT_RESOURCE_MEDIA_TYPE);
-        let mut result = ReadResourceResult::new(vec![content]);
-        if crate::tokens::supports_mcp_private_resource_metadata(protocol.as_ref()) {
-            result = result.with_ttl_ms(0).with_cache_scope(CacheScope::Private);
-        }
-        Ok(ReadResourceResponse::Complete(result))
+        Ok(resource_response(content, protocol))
     }
 }

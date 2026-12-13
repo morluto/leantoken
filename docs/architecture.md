@@ -59,11 +59,24 @@ ignore-aware discovery -> chunking -> tree-sitter extraction
   clients receive fixed safe messages while path-bearing and infrastructure
   details remain in stderr diagnostics.
 
+`resources/list` advertises one read-only resource, `leantoken://contexts/v1`.
+Startup publishes all approved aliases atomically under one registry write lock
+once repository configuration validates. While startup configuration is still
+pending, a read after protocol initialization waits up to 250 ms (cancellable)
+for publication or terminal startup failure and returns `status: "retryable"`
+with `reason: "configuration_pending"` and `retry_after_ms` if configuration is
+still pending; before protocol initialization it returns that retry guidance
+immediately so stateless openers do not block startup. Once published, each read
+snapshots the registry in alias order and inspects one readiness state per
+entry, at most the primary plus eight aliases (`MAX_REPOSITORY_CONTEXTS`).
+Discovery never activates a runtime or queries SQLite. It omits roots, path
+patterns, configuration text, and startup diagnostics.
+
 The MCP adapter also exposes persisted retrieval receipts as non-enumerable,
 read-only resources. Producers return the opaque receipt identity and URI in a
 structured `receipt_resource` field without adding a repeated text instruction
-or `ResourceLink` content block. `resources/list` stays empty and one narrow
-template advertises the URI shape. Resource reads use storage snapshots
+or `ResourceLink` content block. One narrow template advertises the receipt
+URI shape. Receipt reads use storage snapshots
 only: they do not reconcile, refresh, prune, touch access order, or extend the
 24-hour receipt lifetime. The response contains at most 2,048 source-free
 evidence identities and remains subject to the existing per-receipt evidence

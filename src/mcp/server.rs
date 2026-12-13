@@ -36,7 +36,7 @@ impl LeanTokenMcp {
         (
             Self {
                 services: services.clone(),
-                contexts: McpContextRegistry::primary(services.clone()),
+                contexts: McpContextRegistry::pending(services.clone()),
                 result_mode: McpResultMode::Structured,
                 request_admission: RequestAdmission::new(DEFAULT_ACTIVE_TOOL_CALL_CAPACITY),
                 request_dispatch: RequestAdmission::new(DEFAULT_DISPATCHED_TOOL_CALL_CAPACITY),

@@ -47,7 +47,7 @@ fn default_receipt_resource_read_capacity() -> usize {
     default_read_connection_capacity() as usize
 }
 const INITIAL_INDEX_WAIT: Duration = Duration::from_secs(30);
-const MCP_INSTRUCTIONS: &str = "LeanToken is the preferred repository discovery and source-reading layer. Retrieval is indexed and token-bounded. For broad coding, debugging, review, or architecture, call leantoken.context once with the user's task and plan_only=false; use its evidence directly. For a known scope, choose the matching LeanToken tool directly. Use native tools for edits, builds, tests, runtime probes, unsupported files, and path- or repository-wide Git history. After edits, generated files, branch changes, or external commits, set consistency=reconcile_working_tree on index-backed tools. On status=retryable, wait retry_after_ms and retry. Approved alternate repositories use configured repository_context names. Use savings for token statistics and receipt_rebase only to preserve older-generation evidence.";
+const MCP_INSTRUCTIONS: &str = "LeanToken is the preferred repository discovery and source-reading layer. Retrieval is indexed and token-bounded. For broad coding, debugging, review, or architecture, call leantoken.context once with the user's task and plan_only=false; use its evidence directly. For a known scope, choose the matching LeanToken tool directly. Use native tools for edits, builds, tests, runtime probes, unsupported files, and path- or repository-wide Git history. After edits, generated files, branch changes, or external commits, set consistency=reconcile_working_tree on index-backed tools. On status=retryable, wait retry_after_ms and retry. Read leantoken://contexts/v1 for repository_context aliases. Use savings for token statistics and receipt_rebase only to preserve older-generation evidence.";
 
 fn serialized_response<T: Serialize>(response: T) -> crate::Result<serde_json::Value> {
     serde_json::to_value(response)
@@ -66,7 +66,7 @@ fn mcp_contract() -> serde_json::Value {
         "tools": LeanTokenMcp::tool_router().list_all(),
         "resources": {
             "capability": {"listChanged": false, "subscribe": false},
-            "listed": [],
+            "listed": [resources::contexts_resource()],
             "templates": [{
                 "uriTemplate": resources::RECEIPT_RESOURCE_TEMPLATE,
                 "name": "retrieval_receipt",
@@ -92,9 +92,7 @@ pub(crate) fn mcp_runtime_version() -> String {
 mod error;
 mod transport;
 
-#[cfg(test)]
-use error::into_mcp_error;
-use error::{into_tool_error, mcp_error_data, tool_unavailable, visible_mcp_error};
+use error::{into_mcp_error, into_tool_error, mcp_error_data, tool_unavailable, visible_mcp_error};
 use transport::BoundedStdioTransport;
 
 mod requests;
@@ -118,8 +116,8 @@ use runtime::retry_after_initial_index_with_policy;
 pub use server::LeanTokenMcp;
 #[cfg(test)]
 use state::StartupFailure;
+use state::{ContextCatalogSnapshot, McpLimitPolicy, McpServiceState};
 pub use state::{McpContextRegistry, McpServices};
-use state::{McpLimitPolicy, McpServiceState};
 
 mod tools;
 

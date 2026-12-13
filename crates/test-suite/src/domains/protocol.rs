@@ -557,6 +557,57 @@ async fn customized_mcp_limits_apply_while_starting_and_after_failure() {
 }
 
 #[tokio::test]
+async fn contexts_resource_redacts_scope_patterns_and_startup_errors() {
+    let root = tempfile::tempdir().expect("temporary repository");
+    let scope = leantoken::IndexScope::new(["src/**".into()], ["src/private/**".into()])
+        .expect("index scope");
+    let config =
+        Config::discover_scoped(root.path(), Some(root.path().join("index.sqlite")), scope)
+            .expect("config");
+    let services = Arc::new(Services::open(config).expect("services"));
+    let server = LeanTokenMcp::new(Arc::clone(&services));
+    let failed = leantoken::mcp::McpServices::starting_default();
+    failed.set_failed(&leantoken::Error::InvalidConfiguration(
+        "private details".into(),
+    ));
+    server
+        .context_registry()
+        .register("docs".into(), failed)
+        .expect("register context");
+
+    let (client_stream, server_stream) = tokio::io::duplex(64 * 1024);
+    let server_start = tokio::spawn(serve_server(server, server_stream));
+    let mut client = serve_client((), client_stream)
+        .await
+        .expect("initialize client");
+    let mut server = server_start
+        .await
+        .expect("join server startup")
+        .expect("start server");
+    let response = client
+        .peer()
+        .read_resource(ReadResourceRequestParams::new("leantoken://contexts/v1"))
+        .await
+        .expect("read contexts");
+    let ResourceContents::TextResourceContents { text, .. } = &response.contents[0] else {
+        panic!("expected JSON text");
+    };
+    let document: serde_json::Value = serde_json::from_str(text).expect("contexts document");
+    assert_eq!(
+        document["contexts"],
+        serde_json::json!([
+            {
+                "name": "default", "readiness": "ready", "repository_id": services.repository_id(),
+                "index_scope": "scoped", "index_scope_digest": services.config().index_scope().digest().expect("scope digest")
+            },
+            {"name": "docs", "readiness": "failed", "failure_reason": "invalid_configuration"}
+        ])
+    );
+    client.close().await.expect("close client");
+    server.close().await.expect("close server");
+}
+
+#[tokio::test]
 async fn sdk_transport_initializes_lists_calls_and_closes() {
     let root = tempfile::tempdir().expect("temporary repository");
     std::fs::write(root.path().join("lib.rs"), "pub fn answer() -> u8 { 42 }\n")
@@ -623,7 +674,7 @@ async fn sdk_transport_initializes_lists_calls_and_closes() {
     assert!(instructions.contains("Use native tools for edits, builds, tests"));
     assert!(instructions.contains("consistency=reconcile_working_tree"));
     assert!(instructions.contains("status=retryable"));
-    assert!(instructions.contains("configured repository_context names"));
+    assert!(instructions.contains("leantoken://contexts/v1"));
     assert!(instructions.contains("Use savings for token statistics"));
 
     let tool_page = client
@@ -673,14 +724,14 @@ async fn sdk_transport_initializes_lists_calls_and_closes() {
             Some(&serde_json::json!("object"))
         );
     }
-    assert!(
-        client
-            .peer()
-            .list_all_resources()
-            .await
-            .expect("list resources")
-            .is_empty()
-    );
+    let resources = client
+        .peer()
+        .list_all_resources()
+        .await
+        .expect("list resources");
+    assert_eq!(resources.len(), 1);
+    assert_eq!(resources[0].name, "repository_contexts");
+    assert_eq!(resources[0].uri, "leantoken://contexts/v1");
     let templates = client
         .peer()
         .list_all_resource_templates()

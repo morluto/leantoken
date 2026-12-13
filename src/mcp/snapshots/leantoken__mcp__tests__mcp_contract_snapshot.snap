@@ -1,6 +1,6 @@
 ---
 source: src/mcp/tests.rs
-assertion_line: 531
+assertion_line: 856
 expression: mcp_contract()
 ---
 {
@@ -9,7 +9,15 @@ expression: mcp_contract()
       "listChanged": false,
       "subscribe": false
     },
-    "listed": [],
+    "listed": [
+      {
+        "description": "Approved repository aliases and their current readiness",
+        "mimeType": "application/vnd.leantoken.repository-contexts+json;version=1",
+        "name": "repository_contexts",
+        "title": "LeanToken repository contexts",
+        "uri": "leantoken://contexts/v1"
+      }
+    ],
     "templates": [
       {
         "mimeType": "application/vnd.leantoken.retrieval-receipt+json;version=1",
